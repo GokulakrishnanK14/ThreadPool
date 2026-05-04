@@ -1,0 +1,53 @@
+﻿#include "ThreadPool.h"
+#include "ThreadPool.h"
+
+ThreadPool::ThreadPool(size_t numThreads) : numThreads(numThreads), stop(false) {
+	for (size_t i = 0; i < numThreads; i++) {
+		workers.push_back(thread([this] {
+			while (true) {
+				semaphore.acquire();
+
+				if (stop.load(std::memory_order_acquire)) {
+					return;
+				}
+
+				function<void()> task;
+				if (tasks.pop(task)) {
+					task();
+				}
+			}
+		}));
+	}
+}
+
+ThreadPool::~ThreadPool() {
+	stop.store(true, std::memory_order_release);
+
+	// Wake all sleeping threads so they can exit
+	for (size_t i = 0; i < numThreads; i++) {
+		semaphore.release();
+	}
+
+	for (auto& worker : workers) {
+		worker.join();
+	}
+}
+
+template<typename F, typename... Args>
+auto ThreadPool::submit_task(F&& f, Args&&... args)
+-> std::future<std::invoke_result_t<F, Args...>>
+{
+	using return_type = std::invoke_result_t<F, Args...>;
+
+	auto task = std::make_shared<std::packaged_task<return_type()>>(
+		std::bind(std::forward<F>(f), std::forward<Args>(args)...)
+	);
+
+	std::future<return_type> res = task->get_future();
+
+	tasks.push([task]() { (*task)(); });
+
+	semaphore.release();
+
+	return res;
+}

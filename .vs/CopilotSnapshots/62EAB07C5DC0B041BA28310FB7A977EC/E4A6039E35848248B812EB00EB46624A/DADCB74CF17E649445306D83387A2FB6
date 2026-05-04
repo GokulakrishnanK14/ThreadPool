@@ -1,0 +1,30 @@
+﻿#include <queue>
+#pragma once
+#include <vector>
+#include <thread>
+#include <atomic>
+#include <functional>
+#include <future>
+#include <type_traits>
+
+#include "LockFreeQueue.h"
+
+using namespace std;
+
+class ThreadPool {
+private:
+	vector<thread> workers;
+	LockFreeQueue<function<void()>> tasks;
+	size_t numThreads;
+	atomic<bool> stop;
+	atomic<int> pendingTasks;
+
+public:
+	ThreadPool(size_t numThreads);
+	~ThreadPool();
+
+	template<typename F, typename... Args>
+	auto submit_task(F&& f, Args&&... args)
+		-> std::future<std::invoke_result_t<F, Args...>>;
+
+};
